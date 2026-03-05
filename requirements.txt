@@ -1,0 +1,13 @@
+# 赛博朋克 RPG 工作流依赖
+
+# 异步 HTTP 客户端
+aiohttp>=3.9.0
+
+# JSON 处理
+orjson>=3.9.0
+
+# 环境变量管理
+python-dotenv>=1.0.0
+
+# 类型提示支持（Python 3.9+自带，可选）
+typing-extensions>=4.0.0

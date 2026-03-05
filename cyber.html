@@ -1,0 +1,1338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cyberpunk RPG - Neural Link</title>
+
+<script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+body { background-color: #050510; margin: 0; overflow: hidden; font-family: 'Rajdhani', sans-serif; }
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: rgba(0,0,0,0.3); }
+::-webkit-scrollbar-thumb { background: #00f3ff; border-radius: 2px; }
+
+/* --- Powerful Floating Animation --- */
+@keyframes damage-float {
+0% { transform: translateY(0) scale(1); opacity: 1; text-shadow: 0 0 5px currentColor; }
+50% { transform: translateY(-30px) scale(1.5); opacity: 1; }
+100% { transform: translateY(-60px) scale(1); opacity: 0; }
+}
+.float-anim {
+position: absolute;
+animation: damage-float 1.5s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+pointer-events: none;
+z-index: 9999;
+font-weight: 900;
+-webkit-text-stroke: 1px black;
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useMemo } = React;
+
+// --- 1. Core Tool: Number Rolling Hook ---
+const useCounter = (target, duration = 800) => {
+const [count, setCount] = useState(target);
+const frame = useRef(0);
+const startTime = useRef(0);
+const startVal = useRef(target);
+
+useEffect(() => {
+startVal.current = count;
+startTime.current = 0;
+cancelAnimationFrame(frame.current);
+
+const animate = (time) => {
+if (!startTime.current) startTime.current = time;
+const progress = (time - startTime.current) / duration;
+
+if (progress < 1) {
+const ease = 1 - Math.pow(2, -10 * progress);
+setCount(Math.round(startVal.current + (target - startVal.current) * ease));
+frame.current = requestAnimationFrame(animate);
+} else {
+setCount(target);
+}
+};
+
+if (target !== count) {
+frame.current = requestAnimationFrame(animate);
+}
+
+return () => cancelAnimationFrame(frame.current);
+}, [target]);
+
+return count;
+};
+
+// --- 2. Global Styles ---
+const Styles = () => (
+<style>{`
+:root {
+--neon-blue: #00f3ff;
+--neon-purple: #bc13fe;
+--neon-gold: #ffd700;
+--bg-dark: #050510;
+}
+.cinematic-bg {
+position: fixed; inset: 0; z-index: -2; overflow: hidden;
+}
+.cinematic-bg .bg-img {
+position: absolute; inset: 0;
+background-size: cover; background-position: center;
+transition: opacity 2s ease-in-out; opacity: 0;
+}
+.cinematic-bg .bg-img.active { opacity: 1; }
+.cinematic-bg .bg-dim {
+position: absolute; inset: 0;
+background: linear-gradient(to bottom, rgba(5,5,16,0.25), rgba(5,5,16,0.72));
+z-index: 1;
+}
+#weather-canvas {
+position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none;
+}
+.rain-overlay {
+position: fixed; inset: 0;
+background: linear-gradient(rgba(0, 242, 255, 0.05) 1px, transparent 1px);
+background-size: 100% 3px;
+z-index: -1; pointer-events: none; opacity: 0.1;
+}
+.glass-panel {
+background: rgba(20, 20, 30, 0.85);
+border: 1px solid rgba(255, 255, 255, 0.1);
+box-shadow: 0 4px 16px 0 rgba(0, 0, 0, 0.5);
+}
+.glass-card-swipe {
+background: rgba(10, 10, 20, 0.92);
+backdrop-filter: blur(10px);
+-webkit-backdrop-filter: blur(10px);
+border-top: 1px solid rgba(0, 243, 255, 0.2);
+border-bottom: 1px solid rgba(0, 243, 255, 0.1);
+box-shadow: 0 20px 50px rgba(0,0,0,0.8);
+}
+.cyber-border {
+position: relative;
+border: 1px solid rgba(0, 243, 255, 0.3);
+background: rgba(0, 243, 255, 0.05);
+overflow: hidden;
+transition: all 0.2s ease;
+}
+.cyber-border:active { background: rgba(0, 243, 255, 0.1); }
+.cyber-border::before {
+content: ''; position: absolute; top: 0; left: 0; width: 8px; height: 8px;
+border-top: 2px solid var(--neon-blue); border-left: 2px solid var(--neon-blue);
+}
+.cyber-border::after {
+content: ''; position: absolute; bottom: 0; right: 0; width: 8px; height: 8px;
+border-bottom: 2px solid var(--neon-blue); border-right: 2px solid var(--neon-blue);
+}
+.quality-legendary { color: #ffd700; text-shadow: 0 0 5px rgba(255, 215, 0, 0.4); }
+.quality-epic { color: #d946ef; text-shadow: 0 0 5px rgba(217, 70, 239, 0.4); }
+.quality-rare { color: #00f2ff; text-shadow: 0 0 5px rgba(0, 242, 255, 0.4); }
+.quality-common { color: #9ca3af; }
+.carousel-container {
+display: flex; transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+width: 200%; height: 100%; will-change: transform;
+}
+.carousel-page { width: 50%; height: 100%; overflow-y: auto; padding: 1.5rem; }
+
+/* Float Animations */
+@keyframes float-up-pop {
+0% { transform: translate(-50%, 0) scale(0.5); opacity: 0; }
+20% { transform: translate(-50%, -20px) scale(1.2); opacity: 1; }
+40% { transform: translate(-50%, -25px) scale(1); }
+80% { opacity: 1; }
+100% { transform: translate(-50%, -50px) scale(0.9); opacity: 0; }
+}
+.anim-float-pop {
+position: absolute;
+left: 50%;
+animation: float-up-pop 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+z-index: 100;
+pointer-events: none;
+white-space: nowrap;
+font-family: 'Orbitron', sans-serif;
+font-weight: 900;
+text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+}
+
+/* Bar Flash */
+@keyframes bar-flash {
+0% { filter: brightness(1); }
+50% { filter: brightness(2) drop-shadow(0 0 5px white); }
+100% { filter: brightness(1); }
+}
+.anim-bar-flash {
+animation: bar-flash 0.3s ease-out;
+}
+`}</style>
+);
+
+// --- 3. Rain Effect Component ---
+// ── 天气系统 ──────────────────────────────────────────────────────────────
+// 4种天气：clear(晴) / rain(雨) / storm(雷阵雨) / snow(雪)
+// 背景图通过 server.py 的 /bg/ 静态路径提供
+const WEATHER_BG = {
+  clear: "/bg/clear.png",
+  rain:  "/bg/rain.png",
+  storm: "/bg/storm.png",
+  snow:  "/bg/snow.png",
+};
+const WEATHER_CYCLE = ["clear", "rain", "storm", "snow"];
+
+// 背景图组件：weather 变化时淡入淡出切换
+const WeatherBg = ({ weather }) => {
+  const [current, setCurrent] = React.useState(weather);
+  const [prev, setPrev] = React.useState(null);
+
+  React.useEffect(() => {
+    if (weather === current) return;
+    setPrev(current);
+    setCurrent(weather);
+    const t = setTimeout(() => setPrev(null), 2200);
+    return () => clearTimeout(t);
+  }, [weather]);
+
+  return (
+    <>
+      {prev && <div className="bg-img active" style={{backgroundImage: `url(${WEATHER_BG[prev]})`, opacity: 0}} />}
+      <div className="bg-img active" style={{backgroundImage: `url(${WEATHER_BG[current]})`}} />
+    </>
+  );
+};
+
+// 粒子特效组件
+const WeatherEffect = ({ weather }) => {
+  const canvasRef = useRef(null);
+  const animRef = useRef(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext("2d");
+    let w, h, particles = [];
+
+    const resize = () => { w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; };
+    resize();
+    window.addEventListener("resize", resize);
+    if (animRef.current) cancelAnimationFrame(animRef.current);
+
+    if (weather === "rain") {
+      for (let i = 0; i < 180; i++) particles.push({
+        x: Math.random()*w, y: Math.random()*h,
+        l: Math.random()*18+8, v: Math.random()*6+10, o: Math.random()*0.4+0.3
+      });
+      const draw = () => {
+        ctx.clearRect(0,0,w,h);
+        particles.forEach(d => {
+          ctx.globalAlpha = d.o;
+          ctx.strokeStyle = "rgba(174,194,224,0.5)";
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(d.x,d.y); ctx.lineTo(d.x+d.l*0.25,d.y+d.l); ctx.stroke();
+          d.x+=1.5; d.y+=d.v;
+          if(d.y>h){d.y=-20;d.x=Math.random()*w;}
+        });
+        ctx.globalAlpha=1;
+        animRef.current=requestAnimationFrame(draw);
+      };
+      draw();
+
+    } else if (weather === "storm") {
+      for (let i = 0; i < 320; i++) particles.push({
+        x: Math.random()*w, y: Math.random()*h,
+        l: Math.random()*28+12, v: Math.random()*12+14, o: Math.random()*0.5+0.4
+      });
+      let flashAlpha = 0, flashTimer = 0;
+      const draw = () => {
+        ctx.clearRect(0,0,w,h);
+        if (flashAlpha > 0) {
+          ctx.fillStyle = `rgba(210,230,255,${flashAlpha})`;
+          ctx.fillRect(0,0,w,h);
+          flashAlpha -= 0.045;
+        }
+        flashTimer++;
+        if (flashTimer > 90 + Math.random()*180) { flashAlpha = 0.15+Math.random()*0.2; flashTimer = 0; }
+        ctx.lineWidth = 1.5;
+        particles.forEach(d => {
+          ctx.globalAlpha = d.o;
+          ctx.strokeStyle = "rgba(160,190,230,0.65)";
+          ctx.beginPath(); ctx.moveTo(d.x,d.y); ctx.lineTo(d.x+d.l*0.4,d.y+d.l); ctx.stroke();
+          d.x+=3; d.y+=d.v;
+          if(d.y>h){d.y=-30;d.x=Math.random()*w;}
+        });
+        ctx.globalAlpha=1;
+        animRef.current=requestAnimationFrame(draw);
+      };
+      draw();
+
+    } else if (weather === "snow") {
+      for (let i = 0; i < 160; i++) particles.push({
+        x: Math.random()*w, y: Math.random()*h,
+        r: Math.random()*2.5+1, vx: (Math.random()-0.5)*0.8,
+        vy: Math.random()*1.2+0.5, o: Math.random()*0.6+0.3,
+        phase: Math.random()*Math.PI*2
+      });
+      let tick = 0;
+      const draw = () => {
+        ctx.clearRect(0,0,w,h);
+        tick++;
+        particles.forEach(p => {
+          ctx.globalAlpha = p.o;
+          ctx.fillStyle = "rgba(220,235,255,1)";
+          ctx.shadowColor = "rgba(180,220,255,0.8)";
+          ctx.shadowBlur = 4;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+          ctx.fill();
+          p.x += p.vx + Math.sin(tick*0.02 + p.phase)*0.4;
+          p.y += p.vy;
+          if(p.y>h+10){p.y=-10;p.x=Math.random()*w;}
+          if(p.x<-10) p.x=w+10; if(p.x>w+10) p.x=-10;
+        });
+        ctx.globalAlpha=1; ctx.shadowBlur=0;
+        animRef.current=requestAnimationFrame(draw);
+      };
+      draw();
+
+    } else {
+      // clear: 上升霓虹尘埃
+      const cols = ["rgba(0,242,255,", "rgba(188,19,254,", "rgba(255,80,100,"];
+      for (let i = 0; i < 55; i++) particles.push({
+        x: Math.random()*w, y: Math.random()*h,
+        r: Math.random()*1.5+0.4, vx: (Math.random()-0.5)*0.3, vy: -(Math.random()*0.5+0.1),
+        color: cols[Math.floor(Math.random()*cols.length)], o: Math.random()*0.5+0.2
+      });
+      const draw = () => {
+        ctx.clearRect(0,0,w,h);
+        particles.forEach(p => {
+          ctx.globalAlpha = p.o*0.6;
+          ctx.fillStyle = p.color+"1)";
+          ctx.shadowColor = p.color+"1)"; ctx.shadowBlur = 6;
+          ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2); ctx.fill();
+          p.x+=p.vx; p.y+=p.vy;
+          if(p.y<-10){p.y=h+10;p.x=Math.random()*w;}
+          if(p.x<0) p.x=w; if(p.x>w) p.x=0;
+        });
+        ctx.globalAlpha=1; ctx.shadowBlur=0;
+        animRef.current=requestAnimationFrame(draw);
+      };
+      draw();
+    }
+
+    return () => { if(animRef.current) cancelAnimationFrame(animRef.current); window.removeEventListener("resize",resize); };
+  }, [weather]);
+
+  return <canvas id="weather-canvas" ref={canvasRef} />;
+};
+
+// --- 4. Real-time Clock ---
+const RealTimeClock = () => {
+const [timeStr, setTimeStr] = useState("Loading...");
+useEffect(() => {
+const update = () => {
+const now = new Date();
+setTimeStr(`${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`);
+};
+update();
+const timer = setInterval(update, 1000);
+return () => clearInterval(timer);
+}, []);
+return <span className="font-mono text-[#00f2ff] tracking-widest">{timeStr}</span>;
+};
+
+// --- 5. Floating Popup ---
+const FloatingPopup = ({ diff }) => {
+const isPositive = diff > 0;
+const text = isPositive ? `+${diff}` : `${diff}`;
+const styleClass = isPositive
+? 'text-[#101015] bg-[#39ff14] border border-[#39ff14] shadow-[0_0_15px_#39ff14]'
+: 'text-[#101015] bg-[#ff003c] border border-[#ff003c] shadow-[0_0_15px_#ff003c]';
+return <div className={`anim-float-pop px-2 py-0.5 rounded text-xs tracking-tighter ${styleClass}`}>{text}</div>;
+};
+
+// --- 6. Stat Bar ---
+const StatBar = ({ label, value, color }) => {
+const prevValue = useRef(value);
+const [diffObj, setDiffObj] = useState(null);
+const displayValue = useCounter(value, 1000);
+
+useEffect(() => {
+const delta = value - prevValue.current;
+if (delta !== 0) {
+const id = Date.now();
+setDiffObj({ id, val: delta });
+setTimeout(() => setDiffObj(null), 1200);
+}
+prevValue.current = value;
+}, [value]);
+
+const isChanging = value !== displayValue;
+
+return (
+<div className="flex flex-col gap-0.5 w-full relative group">
+<div className="flex justify-between items-end px-1 relative">
+<span className="text-[10px] font-bold text-white/70 tracking-wider font-orbitron">{label}</span>
+<div className="relative overflow-visible">
+<span className="text-[12px] font-bold font-mono text-white transition-colors duration-200">{displayValue}</span>
+{diffObj && <FloatingPopup key={diffObj.id} diff={diffObj.val} />}
+</div>
+</div>
+<div className="h-1.5 w-full bg-black/60 border border-white/10 skew-x-[-15deg] overflow-hidden relative">
+<div className={`h-full transition-all duration-100 ease-linear ${isChanging ? 'anim-bar-flash' : ''}`}
+style={{ width: `${Math.min(100, Math.max(0, displayValue))}%`, backgroundColor: color, boxShadow: `0 0 10px ${color}` }}></div>
+</div>
+</div>
+);
+};
+
+// --- 7. Credits Display ---
+const CreditsDisplay = ({ amount }) => {
+const prevAmount = useRef(amount);
+const [diffObj, setDiffObj] = useState(null);
+const displayAmount = useCounter(amount, 1500);
+
+useEffect(() => {
+const delta = amount - prevAmount.current;
+if (delta !== 0) {
+const id = Date.now();
+setDiffObj({ id, val: delta });
+setTimeout(() => setDiffObj(null), 1200);
+}
+prevAmount.current = amount;
+}, [amount]);
+
+return (
+<div className="relative flex items-center gap-2 bg-black/60 border border-[#ffd700]/30 px-3 py-1.5 rounded-sm skew-x-[-10deg] overflow-visible group hover:border-[#ffd700] transition-colors">
+<span className="material-symbols-outlined text-[#ffd700] text-sm skew-x-[10deg] animate-pulse">attach_money</span>
+<span className="text-[#ffd700] font-mono font-black text-sm skew-x-[10deg] tracking-widest">{displayAmount.toLocaleString()}</span>
+{diffObj && (
+<div key={diffObj.id} className={`anim-float-pop -top-8 right-0 text-lg skew-x-[10deg] px-2 py-1 rounded font-black ${diffObj.val > 0 ? 'bg-[#39ff14] text-black shadow-[0_0_20px_#39ff14]' : 'bg-[#ff003c] text-white shadow-[0_0_20px_#ff003c]'}`}>
+{diffObj.val > 0 ? '+' : ''}{diffObj.val}
+</div>
+)}
+</div>
+);
+};
+
+// --- 8. Main Application ---
+function CyberpunkGame() {
+// --- Initial State (English Version) ---
+const INITIAL_STATE = {
+user_input: "",
+player_name: "Jason",
+player_attributes: { strength: 65, agility: 80, intelligence: 70, health_points: 80 },
+inventory: [
+{ item_id: 1, item_name: "Johnny's Malorian", item_effect: "Johnny Silverhand's legendary pistol. Headshots trigger cynical remarks.", quantity: 1, quality: "Legendary", item_type: "Equipment" },
+{ item_id: 2, item_name: "HE Grenade", item_effect: "Deals massive area of effect damage.", quantity: 3, quality: "Rare", item_type: "Consumable" },
+{ item_id: 3, item_name: "Rat Patty", item_effect: "Restores a small amount of HP. May cause nausea.", quantity: 2, quality: "Common", item_type: "Consumable" }
+],
+installed_modifications: [
+{ body_part: "Eyes", mod_name: "", mod_quality: "", mod_effect: "", is_slot_free: true },
+{ body_part: "Left Arm", mod_name: "Arasaka Gorilla Arms", mod_quality: "Rare", mod_effect: "+40% Melee Dmg, Chargeable bone-crushing strike.", is_slot_free: false },
+{ body_part: "Right Arm", mod_name: "Militech Mantis Blades", mod_quality: "Legendary", mod_effect: "Retractable blades, +Bleed effect.", is_slot_free: false },
+{ body_part: "Genitals", mod_name: "", mod_quality: "", mod_effect: "", is_slot_free: true },
+{ body_part: "Legs", mod_name: "", mod_quality: "", mod_effect: "", is_slot_free: true },
+{ body_part: "Skin", mod_name: "", mod_quality: "", mod_effect: "", is_slot_free: true }
+],
+currency: { credits: 5000 },
+current_npcs: [
+{ npc_id: 1, npc_name: "Old K", npc_role: "Info Broker", description: "Ramen shop owner in Kowloon Alley. Sells mission intel.", status: "" }
+],
+created_npcs: [
+{ npc_id: 1, npc_name: "Ska", npc_role: "Doll", relationship_status: "You saved her life once. Intimate relationship.", description: "A high-end doll providing services." },
+{ npc_id: 2, npc_name: "Vant (Four-Eyes)", npc_role: "Best Friend", relationship_status: "Grew up together.", description: "A tech nerd." }
+],
+story_history: "暴雨倾盆让\"九龙\"贫民窟化作水牢。义体诊所的全息广告在雨幕中痉挛闪烁，粉红光晕污浊积水路面。你蹲在老K的塑料棚下，机械左臂淌着冰冷雨珠，面前一碗合成猪骨拉面热气腾腾，老K甩干抹布，敲桌：\"别发呆，快点吃！这次活儿值得你跑一趟。\"你吸溜面条：\"又是下水道找富婆的电子狗，我就拆你摊。\"他压声：\"死人活儿。42号楼404室，有个快递员送货的时候死在了那里。货主匿名，只要'快递'。\"你眯眼：\"值一条命的货？\"老K：\"别问那么多。坐标已发视网膜，吃完就快去吧。\"\n\n筷子落地，全息界面弹出42号楼坐标。借着大雨的掩护，你朝着目标不紧不慢的靠了过去"
+};
+
+// localStorage 恢复存档
+const _loadSave = () => {
+  try {
+    const raw = localStorage.getItem('cyberpunk_rpg_save_v1');
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    if (Date.now() - s.t > 7 * 86400000) { localStorage.removeItem('cyberpunk_rpg_save_v1'); return null; }
+    return s;
+  } catch(e) { return null; }
+};
+const _saved = _loadSave();
+const INITIAL_OPTIONS = [
+{ text: "寻找侧面小路", description: "探索选项" },
+{ text: "检查武器装备", description: "战斗选项" },
+{ text: "找丝卡打听内幕", description: "桃色选项" }
+];
+const _savedOptions = _saved && Array.isArray(_saved.options) && _saved.options.length > 0 ? _saved.options : INITIAL_OPTIONS;
+const [gameState, setGameState] = useState(_saved ? _saved.state : INITIAL_STATE);
+const [logs, setLogs] = useState(_saved ? _saved.logs : [{ type: 'story', content: INITIAL_STATE.story_history, time: 'NOW' }, { type: 'system', content: 'NEURAL LINK ESTABLISHED.', time: 'SYS' }]);
+const [currentOptions, setCurrentOptions] = useState(_savedOptions);
+const [streamingStory, setStreamingStory] = useState("");
+const [loading, setLoading] = useState(false);
+const [waitingOptions, setWaitingOptions] = useState(false);
+const [loadingLogs, setLoadingLogs] = useState([]);
+const loadingRef = useRef(false);
+const [weather, setWeather] = useState("rain");
+const actionCountRef = useRef(0);
+const [webhookUrl, setWebhookUrl] = useState("");
+const [showOverlay, setShowOverlay] = useState(false);
+const [showSettings, setShowSettings] = useState(false);
+const [overlayTab, setOverlayTab] = useState('logs');
+const [userInput, setUserInput] = useState("");
+const [currentPage, setCurrentPage] = useState(0);
+const [selectedItem, setSelectedItem] = useState(null);
+const scrollRef = useRef(null);
+
+// 自动存档
+useEffect(() => {
+  try { localStorage.setItem('cyberpunk_rpg_save_v1', JSON.stringify({ state: gameState, logs, options: currentOptions, t: Date.now() })); } catch(e) {}
+}, [gameState, logs, currentOptions]);
+
+// Debug: Trigger manual stat change
+const debugTriggerChange = () => {
+setGameState(prev => ({
+...prev,
+currency: { credits: prev.currency.credits + (Math.random() > 0.5 ? 500 : -250) },
+player_attributes: {
+...prev.player_attributes,
+health_points: Math.min(100, Math.max(0, prev.player_attributes.health_points + (Math.random() > 0.5 ? 15 : -20))),
+strength: prev.player_attributes.strength + 1
+}
+}));
+};
+
+const addLog = (newLog) => {
+setLogs(prev => {
+const updated = [newLog, ...prev];
+return updated.slice(0, 30);
+});
+if (loadingRef.current) {
+setLoadingLogs(prev => [...prev, newLog].slice(-20));
+}
+};
+
+const processGameResult = (resultData) => {
+const data = Array.isArray(resultData) ? resultData[0] : resultData;
+if (!data) return;
+
+const newState = JSON.parse(JSON.stringify(gameState));
+const now = new Date();
+const timeString = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+// 记录本轮已经因为“使用/消耗”而扣减过的物品，避免重复扣减
+const consumedItemKeys = new Set();
+
+const logDesc = (desc, type = 'system') => {
+if (!desc || typeof desc !== 'string') return;
+addLog({ type, content: desc, time: timeString });
+};
+
+// data.response 由流式处理，processGameResult 不重复处理
+// if (data.response) { ... }  ← 已由 SSE story_done 事件处理
+
+if (data.three_options && Array.isArray(data.three_options)) setCurrentOptions(data.three_options);
+else setCurrentOptions([]);
+
+// Process Inventory Consumption
+if (data.inventory_check) {
+logDesc(data.inventory_check.description);
+const check = data.inventory_check;
+if ((check.item_id && check.item_id !== 0) || (check.name && check.name !== "")) {
+const targetName = check.name;
+const targetId = check.item_id;
+const existingItemIndex = newState.inventory.findIndex(i =>
+(targetId && i.item_id === targetId) || (targetName && i.item_name.includes(targetName))
+);
+if (existingItemIndex > -1) {
+    const item = newState.inventory[existingItemIndex];
+    // Protect Equipment from being consumed
+    const isEquipment = item.item_type === "Equipment" || (item.item_type && item.item_type.includes("Equipment")) || (item.item_type && item.item_type.includes("装备"));
+    
+    if (isEquipment) {
+        addLog({ type: 'system', content: `[EQUIP] Used ${item.item_name} (No Cost)`, time: timeString });
+    } else {
+        newState.inventory[existingItemIndex].quantity -= 1;
+        addLog({ type: 'system', content: `[CONSUMED] ${item.item_name} -1`, time: timeString });
+        if (newState.inventory[existingItemIndex].quantity <= 0) {
+            newState.inventory.splice(existingItemIndex, 1);
+        }
+        consumedItemKeys.add(item.item_id || item.item_name || targetName);
+    }
+}
+}
+}
+
+// 基于收益判定的“出售”兜底逻辑：sold_item_name 单件 或 sold_items 多件/全部，从背包移除
+if (data.currency_check) {
+if (data.currency_check.description) logDesc(data.currency_check.description);
+const soldItems = data.currency_check.sold_items;
+if (Array.isArray(soldItems) && soldItems.length > 0) {
+  soldItems.forEach(entry => {
+    const name = entry.name || entry.item_name || "";
+    const qty = Math.max(1, Math.floor(Number(entry.quantity) || 1));
+    if (!name) return;
+    for (let n = 0; n < qty; n++) {
+      const idx = newState.inventory.findIndex(i =>
+        i.item_name === name ||
+        (i.item_name && i.item_name.toLowerCase() === name.toLowerCase()) ||
+        (i.item_name && name && i.item_name.toLowerCase().includes(name.toLowerCase())) ||
+        (i.item_name && name && name.toLowerCase().includes(i.item_name.toLowerCase()))
+      );
+      if (idx > -1) {
+        const soldItem = newState.inventory[idx];
+        newState.inventory[idx].quantity -= 1;
+        addLog({ type: 'system', content: `[SOLD] ${soldItem.item_name} -1`, time: timeString });
+        if (newState.inventory[idx].quantity <= 0) newState.inventory.splice(idx, 1);
+      } else break;
+    }
+  });
+} else {
+  const soldName = data.currency_check.sold_item_name || data.currency_check.sold_item || "";
+  if (soldName && typeof soldName === 'string' && !consumedItemKeys.has(soldName)) {
+    const idx = newState.inventory.findIndex(i =>
+      i.item_name === soldName ||
+      (i.item_name && i.item_name.toLowerCase() === soldName.toLowerCase()) ||
+      (i.item_name && i.item_name.toLowerCase().includes(soldName.toLowerCase())) ||
+      (i.item_name && soldName.toLowerCase().includes(i.item_name.toLowerCase()))
+    );
+    if (idx > -1) {
+      const soldItem = newState.inventory[idx];
+      newState.inventory[idx].quantity -= 1;
+      addLog({ type: 'system', content: `[SOLD] ${soldItem.item_name} -1`, time: timeString });
+      if (newState.inventory[idx].quantity <= 0) newState.inventory.splice(idx, 1);
+    }
+  }
+}
+}
+
+if (data.attribute_check) logDesc(data.attribute_check.description);
+if (data.modification_check) logDesc(data.modification_check.description);
+if (data.npc_check) logDesc(data.npc_check.description);
+
+if (data.player_attributes_update) {
+const update = data.player_attributes_update;
+logDesc(update.description);
+const hpChange = update.healthpoint !== undefined ? Number(update.healthpoint) : (Number(update.health_points) || 0);
+if (hpChange !== 0) addLog({ type: 'system', content: `HP: ${hpChange > 0 ? '+' : ''}${hpChange}`, time: timeString });
+newState.player_attributes.strength += (Number(update.strength) || 0);
+newState.player_attributes.agility += (Number(update.agility) || 0);
+newState.player_attributes.intelligence += (Number(update.intelligence) || 0);
+newState.player_attributes.health_points = Math.min(100, Math.max(0, newState.player_attributes.health_points + hpChange));
+}
+
+// Process Inventory Update (获得/出售/消耗)
+if (data.inventory_update && Array.isArray(data.inventory_update)) {
+data.inventory_update.forEach(newItem => {
+const itemName = newItem.name || newItem.item_name;
+const itemType = newItem.attributes || newItem.item_type || "Junk";
+const itemEffect = newItem.effect || newItem.item_effect || "";
+const itemQuality = newItem.quality || "Common";
+const qtyChange = Number(newItem.quantity) || 0;
+if (qtyChange === 0) return;
+// 过滤货币类物品，防止信用点进背包
+const creditKeywords = ["credit", "信用点", "credits", "eb", "欧元"];
+if (creditKeywords.some(k => itemName.toLowerCase().includes(k))) return;
+
+const existingItemIndex = newState.inventory.findIndex(i =>
+  i.item_name === itemName || i.item_name.toLowerCase() === itemName.toLowerCase()
+);
+
+if (existingItemIndex > -1) {
+  newState.inventory[existingItemIndex].quantity += qtyChange;
+  if (qtyChange > 0) addLog({ type: 'loot', content: `获得: ${itemName} x${qtyChange}`, time: timeString });
+  if (qtyChange < 0) addLog({ type: 'system', content: `移除: ${itemName} x${Math.abs(qtyChange)}`, time: timeString });
+  if (newState.inventory[existingItemIndex].quantity <= 0) newState.inventory.splice(existingItemIndex, 1);
+} else if (qtyChange > 0) {
+  newState.inventory.push({
+    item_id: Date.now() + Math.random(),
+    item_name: itemName,
+    item_effect: itemEffect,
+    quantity: qtyChange,
+    quality: itemQuality,
+    item_type: itemType
+  });
+  addLog({ type: 'loot', content: `获得: ${itemName} x${qtyChange}`, time: timeString });
+} else if (qtyChange < 0) {
+  // 出售/失去不在背包里的物品（可能已出售前就移除了）
+  addLog({ type: 'system', content: `已出售: ${itemName}`, time: timeString });
+}
+});
+}
+
+let costAmount = 0;
+let earnAmount = 0;
+
+// currency_purchase = 购买扣费（来自 Economy Auditor）
+if (data.currency_purchase) {
+if (data.currency_purchase.description) logDesc(data.currency_purchase.description);
+if (data.currency_purchase.cost) costAmount = Number(data.currency_purchase.cost) || 0;
+}
+
+// 优先使用 currency_check 中的「出售收益」，不受 50000 上限影响
+let saleEarn = 0;
+if (data.currency_check) {
+const src = data.currency_check.source || "";
+const hasSaleFlag = src === "出售" ||
+  !!data.currency_check.sold_item_name ||
+  (Array.isArray(data.currency_check.sold_items) && data.currency_check.sold_items.length > 0);
+if (hasSaleFlag && data.currency_check.earn) {
+  saleEarn = Number(data.currency_check.earn) || 0;
+}
+}
+
+// currency_update = 收益结算（来自 Asset Liquidator，可能带 50000 上限，多用于剧情收益）
+if (data.currency_update) {
+let desc = data.currency_update.description;
+// 如果是出售收益且 currency_update 被限制了上限，则忽略其中的上限提示，避免和实际到账金额冲突
+if (saleEarn > 0 && data.currency_update.earn && Number(data.currency_update.earn) < saleEarn && typeof desc === "string") {
+  desc = desc.replace(/（网络安全协议触发[^）]*）/g, "");
+}
+if (desc) logDesc(desc);
+if (data.currency_update.earn && saleEarn === 0) {
+  // 只有在没有检测到出售收益时，才使用 currency_update 的 earn（剧情掉钱/任务奖励等）
+  earnAmount = Number(data.currency_update.earn) || 0;
+}
+}
+
+// 出售收益覆盖 earnAmount
+if (saleEarn > 0) {
+earnAmount = saleEarn;
+}
+
+// 防止同一笔购买交易被重复计算（cost和earn相同时，earn已含在购买逻辑中）
+if (costAmount > 0 && earnAmount > 0 && costAmount === earnAmount) earnAmount = 0;
+if (costAmount > 0) {
+newState.currency.credits -= costAmount;
+addLog({ type: 'system', content: `Paid: -${costAmount} Credits`, time: timeString });
+}
+if (earnAmount > 0) {
+newState.currency.credits += earnAmount;
+addLog({ type: 'system', content: `Earned: +${earnAmount} Credits`, time: timeString });
+}
+
+// Process Cyberware
+if (data.installed_modifications_update && Array.isArray(data.installed_modifications_update)) {
+const newMods = data.installed_modifications_update.map(mod => {
+const rawFree = mod.is_slot_free !== undefined ? mod.is_slot_free : mod["空闲"];
+let isSlotFree = true;
+if (typeof rawFree === 'string') isSlotFree = rawFree.toLowerCase() === 'true';
+else if (typeof rawFree === 'boolean') isSlotFree = rawFree;
+return {
+body_part: mod["部位"] || mod.body_part || "Unknown",
+mod_name: mod["改造名称"] || mod.mod_name || "",
+mod_quality: mod["品质"] || mod.mod_quality || "Common",
+mod_effect: mod["功能"] || mod.mod_effect || "",
+is_slot_free: isSlotFree
+};
+});
+// 找出新安装的义体（对比旧状态），从背包中移除
+newMods.forEach(newMod => {
+if (newMod.is_slot_free || !newMod.mod_name) return;
+const oldMod = newState.installed_modifications.find(m => m.body_part === newMod.body_part);
+const isNewlyInstalled = !oldMod || oldMod.is_slot_free || oldMod.mod_name !== newMod.mod_name;
+if (isNewlyInstalled) {
+  // 从背包找同名义体并移除
+  const invIdx = newState.inventory.findIndex(i =>
+    i.item_name === newMod.mod_name ||
+    i.item_name.toLowerCase().includes(newMod.mod_name.toLowerCase()) ||
+    newMod.mod_name.toLowerCase().includes(i.item_name.toLowerCase())
+  );
+  if (invIdx > -1) {
+    addLog({ type: 'system', content: `已安装义体: ${newMod.mod_name}，从背包移除`, time: timeString });
+    newState.inventory[invIdx].quantity -= 1;
+    if (newState.inventory[invIdx].quantity <= 0) newState.inventory.splice(invIdx, 1);
+  } else {
+    addLog({ type: 'system', content: `已安装义体: ${newMod.mod_name}`, time: timeString });
+  }
+}
+});
+newState.installed_modifications = newMods;
+addLog({ type: 'system', content: 'Bio-scan complete: Cyberware updated.', time: timeString });
+}
+
+if (data.created_npcs_update && Array.isArray(data.created_npcs_update)) {
+newState.created_npcs = data.created_npcs_update.map(npc => ({
+npc_id: npc.id || npc.npc_id,
+npc_name: npc.name || npc.npc_name,
+npc_role: npc.role || npc.npc_role,
+relationship_status: npc.status || npc.relationship_status || npc.description || "Unknown",
+description: npc.description || ""
+}));
+}
+
+setGameState(newState);
+};
+
+const handleAction = async (input) => {
+if (!input) return;
+if (currentPage !== 0) setCurrentPage(0);
+const now = new Date();
+const timeString = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+
+addLog({ type: 'user', content: input, time: timeString });
+setLoading(true);
+loadingRef.current = true;
+setLoadingLogs([]);
+setCurrentOptions([]);
+// 记录行动次数（天气切换在选项生成后触发）
+actionCountRef.current += 1;
+
+// --- Build Dynamic History from Logs (English Context) ---
+const historyCandidates = logs.filter(l => l.type === 'user' || l.type === 'story');
+// 取最近6条(3轮对话)，保证购买/场景判断有足够上下文
+const recentLogs = historyCandidates.slice(0, 6).reverse();
+
+let dynamicHistory = recentLogs.map(l => {
+    return l.type === 'user' ? `[PLAYER]: ${l.content}` : `[SYSTEM]: ${l.content}`;
+}).join("\n\n");
+
+// Send ONLY past history, do NOT append current input here.
+const finalHistoryPayload = dynamicHistory;
+
+// Append to local history for display
+const updatedFullHistory = (gameState.story_history + "\n\n[PLAYER]: " + input).slice(-10000);
+setGameState(prev => ({ ...prev, story_history: updatedFullHistory }));
+
+const fullGameState = {
+    ...gameState,
+    story_history: finalHistoryPayload,
+    user_input: input
+};
+
+const payload = { chatInput: fullGameState };
+const startTime = Date.now();
+
+// --- HTTPS Mixed Content Check ---
+if (window.location.protocol === 'https:' && webhookUrl.startsWith('http:')) {
+setLoading(false);
+addLog({ type: 'alert', content: `SEC ALERT: Browser blocked request! Page is HTTPS, Webhook is HTTP. Please use https:// webhook or Cloud Tunnel.`, time: timeString });
+return;
+}
+
+const controller = new AbortController();
+const timeoutId = setTimeout(() => controller.abort(), 300000); // 300s timeout
+
+try {
+if (false) { // server.py: always use LOCAL_API
+await new Promise(r => setTimeout(r, 600));
+// --- Mock Response (English) ---
+let mockRes = {
+response: "SIMULATION MODE: Local logic engaged. Please check stats.",
+inventory_update: [],
+currency_check: { cost: 0, description: "Action cost zero." },
+currency_update: {},
+attribute_check: { description: "You feel a surge of power." }
+};
+const txt = input.toLowerCase();
+if (txt.includes("buy") || txt.includes("shop")) {
+const cost = 500;
+mockRes.response = `You bought a black market gun (-${cost} Credits).`;
+mockRes.currency_check = { cost: cost, description: "Black market purchase" };
+mockRes.inventory_update = [{ name: "Kinetic Pistol", quantity: 1, quality: "Rare", attributes: "Equipment", effect: "A well-maintained street weapon." }];
+} else if (txt.includes("eat") || txt.includes("food")) {
+mockRes.response = "You ate some food (+10 HP, +1 STR).";
+mockRes.inventory_check = { item_id: 3, name: "Rat Patty", description: "Ate food" };
+mockRes.player_attributes_update = { healthpoint: 10, strength: 1, description: "Vitality restored" };
+}
+processGameResult(mockRes);
+} else {
+// ── SSE 流式接收 ──────────────────────────────────────────────────────
+const response = await fetch(LOCAL_API, {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify(fullGameState),
+signal: controller.signal
+});
+clearTimeout(timeoutId);
+if (!response.ok) {
+const errBody = await response.text();
+throw new Error(`HTTP Error ${response.status}: ${errBody}`);
+}
+
+const reader = response.body.getReader();
+const decoder = new TextDecoder();
+let sseBuffer = '';
+let storyBuffer = '';
+const timeStr = new Date().toLocaleTimeString('zh-CN', {hour:'2-digit', minute:'2-digit'});
+
+// 推进度日志到 loadingLogs（后端会推 progress 事件）
+const pushLog = (msg, type='system') => setLoadingLogs(prev => [...prev, {type, content: msg, time: timeStr}].slice(-20));
+pushLog('连接服务器成功，正在初始化...');
+
+while (true) {
+  const { done, value } = await reader.read();
+  if (done) break;
+  sseBuffer += decoder.decode(value, { stream: true });
+  const lines = sseBuffer.split('\n');
+  sseBuffer = lines.pop();
+  for (const line of lines) {
+    if (!line.startsWith('data:')) continue;
+    const dataStr = line.slice(5).trim();
+    if (!dataStr || dataStr === '[DONE]') continue;
+    try {
+      const evt = JSON.parse(dataStr);
+      if (evt.type === 'story_chunk') {
+        // 收到第一个chunk时推进度
+        // 首个chunk：已由server端 progress 事件通知，不需重复
+        storyBuffer += evt.text;
+        setStreamingStory(storyBuffer);
+      } else if (evt.type === 'story_done') {
+        // 剧情完成：写入 logs，清空流式缓冲，setLoading(false)，等待选项
+        addLog({ type: 'story', content: storyBuffer, time: timeStr });
+        setGameState(prev => ({
+          ...prev,
+          story_history: (prev.story_history + '\n\n[SYSTEM]: ' + storyBuffer).slice(-10000)
+        }));
+        setStreamingStory('');
+        setLoading(false);
+        loadingRef.current = false;
+        setWaitingOptions(true);  // ← 剧情完成，等待选项
+      } else if (evt.type === 'updates') {
+        // 静默更新状态和选项，不影响显示的文字
+        setWaitingOptions(false);  // ← 选项到了
+        // 每2次行动，在选项出来的同时切换天气
+        if (actionCountRef.current % 2 === 0) {
+          setWeather(prev => {
+            const i = WEATHER_CYCLE.indexOf(prev);
+            return WEATHER_CYCLE[(i + 1) % WEATHER_CYCLE.length];
+          });
+        }
+        processGameResult(evt.data);
+      } else if (evt.type === 'progress') {
+        // 后端阶段进度消息，直接推到 loadingLogs
+        setLoadingLogs(prev => [...prev, {type: 'system', content: evt.message, time: timeStr}].slice(-20));
+      } else if (evt.type === 'error') {
+        setWaitingOptions(false);
+        throw new Error(evt.message);
+      }
+    } catch(e) { if (e.message && !e.message.includes('JSON')) throw e; }
+  }
+}
+}
+} catch (error) {
+clearTimeout(timeoutId);
+const duration = (Date.now() - startTime) / 1000;
+let errorMsg = error.message;
+
+if (error.name === 'AbortError') {
+errorMsg = "TIMEOUT: AI thinking time exceeded 300s.";
+} else if (error.message.includes('Failed to fetch')) {
+if (duration < 1) {
+errorMsg = "Connection Refused (CORS/Network): Check Webhook URL.";
+} else {
+errorMsg = `Connection Drop (${Math.round(duration)}s): Proxy timeout likely (Nginx/Cloudflare).`;
+}
+} else if (error.message.includes('HTTP Error')) {
+errorMsg = `Server Error: n8n returned code (${error.message})`;
+}
+
+addLog({ type: 'alert', content: `SYSTEM ALERT: ${errorMsg}`, time: timeString });
+setCurrentOptions([
+{ option1: "Retry Connection", description: "Retry" },
+{ option2: "Local Simulation", description: "Sim Mode" }
+]);
+} finally {
+setLoading(false);
+loadingRef.current = false;
+setWaitingOptions(false);
+}
+};
+
+const handleCustomInput = () => {
+if (userInput.trim()) {
+handleAction(userInput);
+setUserInput("");
+}
+};
+
+const getQualityClass = (quality) => {
+if (quality?.includes('Legendary') || quality?.includes('传奇')) return 'quality-legendary';
+if (quality?.includes('Epic') || quality?.includes('史诗')) return 'quality-epic';
+if (quality?.includes('Rare') || quality?.includes('High') || quality?.includes('稀有') || quality?.includes('高级')) return 'quality-rare';
+return 'quality-common';
+};
+
+const getItemIcon = (item) => {
+    const name = (item.item_name || "").toLowerCase();
+    const type = (item.item_type || "").toLowerCase();
+    
+    if (name.includes("gun") || name.includes("pistol") || name.includes("rifle") || name.includes("malorian")) return "swords";
+    if (name.includes("blade") || name.includes("sword") || name.includes("knife")) return "swords";
+    if (name.includes("grenade") || name.includes("bomb") || name.includes("explosive")) return "explosion"; 
+    if (name.includes("meat") || name.includes("patty") || name.includes("food") || name.includes("drink") || name.includes("alcohol")) return "lunch_dining";
+    if (name.includes("shard") || name.includes("data") || name.includes("chip")) return "sd_card";
+    
+    if (type.includes("equipment") || type.includes("weapon") || type.includes("armor") || type.includes("装备")) return "shield";
+    if (type.includes("consumable") || type.includes("med") || type.includes("drug") || type.includes("消耗品")) return "medication";
+    
+    return "backpack";
+};
+
+const getQualityBg = (quality) => {
+    if (quality?.includes('Legendary') || quality?.includes('传奇')) return 'bg-[#ffd700]';
+    if (quality?.includes('Epic') || quality?.includes('史诗')) return 'bg-[#d946ef]';
+    if (quality?.includes('Rare') || quality?.includes('High') || quality?.includes('稀有') || quality?.includes('高级')) return 'bg-[#00f2ff]';
+    return 'bg-white/40';
+};
+
+const latestStoryLog = logs.find(l => l.type === 'story') || logs[0];
+const _latestStoryContent = (() => {
+  if (streamingStory) return streamingStory;
+  const raw = latestStoryLog?.content || '';
+  const marker = '[SYSTEM]: ';
+  const idx = raw.lastIndexOf(marker);
+  const text = idx === -1 ? raw : raw.slice(idx + marker.length).trim();
+  return text.split('\n').filter(line => !line.trim().match(/^\*\*/)).join('\n').trim();
+})();
+
+
+return (
+<div className="h-screen flex flex-col items-center relative text-white">
+<Styles />
+<div className="cinematic-bg"><WeatherBg weather={weather} /><div className="bg-dim"/></div>
+<WeatherEffect weather={weather} />
+<div className="rain-overlay"></div>
+
+<div className="relative w-full max-w-md h-full flex flex-col z-10 border-x border-white/5 bg-black/40 backdrop-blur-sm shadow-2xl">
+
+{/* Header - Stats */}
+<header className="glass-panel sticky top-0 z-50 w-full px-4 pt-4 pb-2 flex flex-col gap-3 rounded-b-xl border-t-0 border-x-0 bg-black/60 overflow-visible">
+<div className="flex items-center justify-between">
+<div className="flex items-center gap-2">
+<span className="material-symbols-outlined text-[#00f2ff] animate-pulse">hub</span>
+<div className="flex flex-col">
+<span className="text-[14px] font-black tracking-[0.2em] font-orbitron text-white leading-none">NEURAL_LINK</span>
+<span className="text-[9px] text-white/50 tracking-widest">VER 6.3.0 // {webhookUrl ? 'ONLINE' : 'SIMULATION'}</span>
+</div>
+</div>
+<div className="flex gap-2 items-center">
+<button className="p-1.5 rounded hover:bg-white/10 text-yellow-400/50 hover:text-yellow-400 transition-colors" onClick={debugTriggerChange} title="Simulate Stat Change (Debug)"><span className="material-symbols-outlined text-sm">bolt</span></button>
+<button
+  onClick={() => { if(window.confirm('确认重置存档？游戏进度将清空。')) { localStorage.removeItem('cyberpunk_rpg_save_v1'); window.location.reload(); } }}
+  title="重置存档并刷新"
+  className="p-1.5 rounded hover:bg-red-500/20 text-red-400/40 hover:text-red-400 transition-colors"
+><span className="material-symbols-outlined text-sm">restart_alt</span></button>
+<button className="p-1.5 rounded hover:bg-white/10 text-white/50 hover:text-white transition-colors" onClick={() => setShowSettings(true)}><span className="material-symbols-outlined text-sm">settings</span></button>
+</div>
+</div>
+<div className="grid grid-cols-4 gap-3 pt-1">
+<StatBar label="STR" value={gameState.player_attributes.strength} color="#ff3e3e" />
+<StatBar label="AGI" value={gameState.player_attributes.agility} color="#00f3ff" />
+<StatBar label="INT" value={gameState.player_attributes.intelligence} color="#bc13fe" />
+<StatBar label="HP" value={gameState.player_attributes.health_points} color="#00ff9d" />
+</div>
+</header>
+
+{/* Sub Header - Info */}
+<div className="w-full px-4 py-2 flex items-center justify-between bg-gradient-to-r from-transparent via-black/50 to-transparent border-b border-white/5 overflow-visible">
+<CreditsDisplay amount={gameState.currency.credits} />
+<div className="flex items-center gap-4 text-[10px] tracking-wider font-bold opacity-70">
+<div className="flex items-center gap-1"><span className="text-[#00f2ff]">LOC:</span> NIGHT CITY</div>
+<div className="flex items-center gap-1"><span className="text-white">TIME:</span><RealTimeClock /></div>
+</div>
+</div>
+
+{/* Main Content Area */}
+<main className="flex-1 relative flex flex-col justify-center overflow-hidden p-4">
+<div className="glass-card-swipe w-full h-[50dvh] relative flex flex-col overflow-hidden transition-all duration-500 rounded-lg">
+<button className={`absolute top-4 right-4 z-40 p-2 rounded-lg bg-black/40 border border-[#00f2ff]/30 text-[#00f2ff] hover:bg-[#00f2ff]/20 hover:scale-105 active:scale-95 transition-all ${currentPage === 0 ? 'opacity-100' : 'opacity-0 pointer-events-none'}`} onClick={() => setShowOverlay(true)}>
+<span className="material-symbols-outlined">dataset</span>
+</button>
+
+<div className="carousel-container" style={{ transform: `translateX(-${currentPage * 50}%)` }}>
+<div className="carousel-page custom-scroll" ref={scrollRef}>
+<div className="h-full flex flex-col">
+<div className="flex items-center gap-2 mb-4 opacity-80">
+<div className="w-1.5 h-1.5 bg-[#00f2ff] rounded-full animate-ping"></div>
+<h2 className="text-[10px] uppercase tracking-[0.4em] text-[#00f2ff] font-bold font-orbitron">Incoming Data</h2>
+</div>
+<div className="flex-1">
+{loading && !streamingStory ? (
+<div className="h-full flex flex-col overflow-hidden">
+<div className="flex items-center gap-3 mb-3 opacity-70 flex-shrink-0">
+<div className="w-5 h-5 border-2 border-[#00f2ff] border-t-transparent rounded-full animate-spin"></div>
+<span className="text-[10px] tracking-[0.3em] animate-pulse text-[#00f2ff] font-orbitron">NEURAL PROCESSING...</span>
+</div>
+<div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
+{loadingLogs.length === 0 ? (
+<div className="text-[11px] text-white/20 tracking-widest animate-pulse mt-2">正在建立连接...</div>
+) : (
+loadingLogs.map((log, i) => (
+<div key={i} className={`text-[11px] leading-snug py-1 px-2 rounded border-l-2 ${
+log.type === 'loot' ? 'border-yellow-400 text-yellow-300/80' :
+log.type === 'user' ? 'border-[#00f2ff] text-[#00f2ff]/80' :
+'border-white/20 text-white/50'
+} bg-white/3`}>
+{log.content}
+</div>
+))
+)}
+</div>
+</div>
+) : (
+<div className="text-[14px] leading-relaxed font-medium text-gray-100 drop-shadow-md whitespace-pre-wrap">
+{_latestStoryContent}
+{loading && streamingStory && <span className="inline-block w-0.5 h-4 bg-[#00f2ff] animate-pulse ml-0.5 align-middle" />}
+</div>
+)}
+</div>
+</div>
+</div>
+
+<div className="carousel-page custom-scroll bg-black/40">
+<div className="space-y-4">
+<h2 className="text-[10px] uppercase tracking-[0.4em] text-white/40 font-bold sticky top-0 bg-[#050510]/90 py-2 z-10 backdrop-blur-md">Archives</h2>
+{logs.filter(l => l.type !== 'system' || l.content.includes('Change') || l.content.includes('Paid') || l.content.includes('Obtained') || l.content.length > 5).map((log, idx) => (
+<div key={idx} className={`p-3 rounded border-l-2 ${log.type === 'user' ? 'border-[#00f2ff] bg-[#00f2ff]/5' : 'border-white/20 bg-white/5'}`}>
+<div className="flex justify-between mb-1 opacity-50 text-[9px] font-mono uppercase">
+<span>{log.type === 'user' ? 'OUT' : 'IN'}</span>
+<span>{log.time}</span>
+</div>
+<p className={`text-xs leading-relaxed whitespace-pre-wrap ${log.type === 'user' ? 'text-[#00f2ff]' : log.type === 'loot' ? 'text-yellow-400' : 'text-white/70'}`}>{log.content}</p>
+</div>
+))}
+</div>
+</div>
+</div>
+
+<div className="absolute bottom-0 left-0 right-0 h-10 flex justify-center items-center gap-4 bg-gradient-to-t from-black to-transparent">
+<div className="flex gap-2">
+<button onClick={() => setCurrentPage(0)} className={`h-1 transition-all duration-300 ${currentPage === 0 ? 'w-8 bg-[#00f2ff] shadow-[0_0_8px_#00f2ff]' : 'w-2 bg-white/20'}`} />
+<button onClick={() => setCurrentPage(1)} className={`h-1 transition-all duration-300 ${currentPage === 1 ? 'w-8 bg-[#00f2ff] shadow-[0_0_8px_#00f2ff]' : 'w-2 bg-white/20'}`} />
+</div>
+</div>
+</div>
+</main>
+
+{/* Footer Actions */}
+<div className="w-full px-4 pb-6 pt-2 z-40 flex flex-col gap-3">
+<div className="flex flex-col gap-2">
+{currentOptions.length > 0 ? (
+currentOptions.map((opt, idx) => {
+let borderColor = 'border-[#00f2ff]/30';
+let hoverColor = 'group-hover:text-[#00f2ff]';
+let icon = 'keyboard_arrow_right';
+if (idx === 1) { borderColor = 'border-[#bc13fe]/30'; hoverColor = 'group-hover:text-[#bc13fe]'; icon = 'psychology'; }
+if (idx === 2) { borderColor = 'border-[#ffd700]/30'; hoverColor = 'group-hover:text-[#ffd700]'; icon = 'explore'; }
+return (
+<button key={idx} onClick={() => handleAction(opt.text || opt[`option${idx+1}`] || opt.option1)} disabled={loading} className={`cyber-border option-btn group bg-black/60 backdrop-blur-md p-3 w-full text-left flex items-center justify-between disabled:opacity-50 disabled:grayscale transition-all hover:bg-white/5`}>
+<div className="flex items-center gap-3 overflow-hidden">
+<span className="text-xs font-mono opacity-50">0{idx+1}</span>
+<div className="flex flex-col overflow-hidden">
+<span className={`text-[13px] font-bold text-white truncate w-full ${hoverColor} transition-colors`}>{opt.text || opt[`option${idx+1}`] || opt.option1}</span>
+{(() => {
+  const desc = opt.description || '';
+  const colorMap = { '战斗选项':'text-red-400','金钱选项':'text-yellow-400','桃色选项':'text-pink-400','探索选项':'text-cyan-400','改造选项':'text-purple-400','整蛊选项':'text-green-400' };
+  const color = colorMap[desc] || 'text-white/40';
+  return <span className={`text-[10px] font-bold tracking-widest truncate max-w-[240px] ${color}`}>[ {desc} ]</span>;
+})()}
+</div>
+</div>
+<span className="material-symbols-outlined text-white/30 text-lg group-hover:translate-x-1 transition-transform">{icon}</span>
+</button>
+)
+})
+) : waitingOptions ? (
+<div className="flex flex-col gap-2">
+  {[0,1,2].map(i => (
+    <div key={i} className="cyber-border bg-black/40 p-3 w-full flex items-center gap-3 opacity-60">
+      <span className="text-xs font-mono opacity-40">0{i+1}</span>
+      <div className="flex-1 flex flex-col gap-1.5">
+        <div className="h-2.5 rounded bg-[#00f2ff]/10 animate-pulse" style={{width: `${70 - i*15}%`}} />
+        <div className="h-1.5 rounded bg-white/5 animate-pulse" style={{width: `${40 - i*8}%`}} />
+      </div>
+      <span className="material-symbols-outlined text-white/10 text-lg">more_horiz</span>
+    </div>
+  ))}
+  <div className="flex items-center justify-center gap-2 py-1">
+    <div className="w-1 h-1 rounded-full bg-[#00f2ff]/60 animate-bounce" />
+    <div className="w-1 h-1 rounded-full bg-[#00f2ff]/40 animate-bounce" />
+    <div className="w-1 h-1 rounded-full bg-[#00f2ff]/20 animate-bounce" />
+    <span className="text-[10px] text-[#00f2ff]/50 tracking-[0.3em] font-orbitron ml-1">GENERATING OPTIONS</span>
+  </div>
+</div>) : (
+<div className="h-12 border border-white/10 border-dashed rounded flex items-center justify-center text-[10px] text-white/30 tracking-widest animate-pulse">AWAITING INPUT...</div>
+)}
+</div>
+
+<div className="relative group">
+<div className="absolute -inset-0.5 bg-gradient-to-r from-[#00f2ff] to-[#bc13fe] rounded opacity-20 group-focus-within:opacity-70 transition duration-500 blur"></div>
+<div className="relative flex items-center bg-black border border-white/10 rounded">
+<input className="w-full bg-transparent border-none text-white placeholder:text-white/20 text-[13px] font-medium focus:outline-none py-3 px-4" placeholder="Override Protocol..." type="text" value={userInput} onChange={(e) => setUserInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleCustomInput()} />
+<button className="p-2 mr-1 hover:text-[#00f2ff] text-white/50 transition-colors disabled:opacity-30" onClick={handleCustomInput} disabled={loading || !userInput.trim()}><span className="material-symbols-outlined">send</span></button>
+</div>
+</div>
+</div>
+</div>
+
+{/* Settings Modal */}
+{showSettings && (
+<div className="fixed inset-0 z-[110] bg-black/90 backdrop-blur-md flex items-center justify-center p-6 animate-in fade-in zoom-in duration-200">
+<div className="w-full max-w-sm cyber-border bg-[#050510] p-6 shadow-[0_0_50px_rgba(0,243,255,0.2)]">
+<div className="flex items-center justify-between mb-6 border-b border-white/10 pb-4">
+<h3 className="text-[#00f2ff] font-orbitron text-lg tracking-widest">SYSTEM_CONFIG</h3>
+<button onClick={() => setShowSettings(false)} className="text-white/50 hover:text-white"><span className="material-symbols-outlined">close</span></button>
+</div>
+<label className="text-[10px] uppercase text-white/50 font-bold mb-2 block tracking-wider">Neural Webhook Node</label>
+<input className="w-full bg-white/5 border border-white/10 p-3 text-xs text-[#00f2ff] focus:border-[#00f2ff] focus:outline-none mb-6 font-mono placeholder:text-white/10" value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} placeholder="https://n8n.instance/webhook/..." />
+<div className="flex gap-3">
+<button onClick={() => { setWebhookUrl(""); setShowSettings(false); }} className="flex-1 py-3 border border-red-500/30 text-red-500/80 hover:bg-red-500/10 text-xs font-bold tracking-wider hover:border-red-500">DISCONNECT</button>
+<button onClick={() => setShowSettings(false)} className="flex-1 py-3 bg-[#00f2ff]/10 border border-[#00f2ff]/50 text-[#00f2ff] text-xs font-bold hover:bg-[#00f2ff]/20 tracking-wider shadow-[0_0_15px_rgba(0,242,255,0.1)]">LINK START</button>
+</div>
+</div>
+</div>
+)}
+
+{/* Overlay */}
+{showOverlay && (
+<div className="fixed inset-0 z-[100] bg-black/95 backdrop-blur-xl flex flex-col animate-in slide-in-from-bottom duration-300">
+<div className="p-6 flex items-center justify-between border-b border-white/10">
+<div>
+<h1 className="text-2xl font-orbitron tracking-[0.15em] text-white">DATABASE</h1>
+<div className="h-0.5 w-12 bg-[#00f2ff] mt-1 shadow-[0_0_10px_#00f2ff]"></div>
+</div>
+<button className="size-10 flex items-center justify-center rounded-full border border-white/20 hover:bg-white/10 text-white transition-all" onClick={() => setShowOverlay(false)}><span className="material-symbols-outlined">close</span></button>
+</div>
+
+<div className="flex gap-6 px-6 py-4 border-b border-white/5">
+{['logs', 'inventory', 'bio', 'npcs'].map(tab => (
+<button key={tab} onClick={() => setOverlayTab(tab)} className={`uppercase text-[11px] tracking-[0.2em] font-bold pb-2 transition-all ${overlayTab === tab ? 'text-[#00f2ff] border-b-2 border-[#00f2ff] scale-105' : 'text-white/40 hover:text-white'}`}>{tab}</button>
+))}
+</div>
+
+<div className="flex-1 overflow-y-auto p-6 custom-scroll relative">
+{overlayTab === 'logs' && (
+<div className="space-y-4 font-mono text-xs">
+{logs.map((log, idx) => (
+<div key={idx} className="border-b border-white/5 pb-2 mb-2">
+<div className="flex items-center gap-2 mb-1">
+<span className="text-[#00f2ff]">[{log.time}]</span>
+<span className={`text-[9px] px-1 rounded uppercase ${log.type === 'user' ? 'bg-[#00f2ff]/20 text-[#00f2ff]' : 'bg-white/10 text-white/50'}`}>{log.type}</span>
+</div>
+<span className="text-white/70 whitespace-pre-wrap">{log.content}</span>
+</div>
+))}
+</div>
+)}
+{overlayTab === 'inventory' && (
+  <div className="h-full flex flex-col">
+    {/* Grid Layout */}
+    <div className="grid grid-cols-4 gap-3 content-start">
+        {gameState.inventory.map((item, idx) => (
+            <button key={idx} onClick={() => setSelectedItem(item)}
+            className={`aspect-square border border-white/10 bg-white/5 hover:bg-white/10 hover:border-[#00f2ff] relative flex items-center justify-center group transition-all`}>
+                <span className="material-symbols-outlined text-2xl opacity-70 group-hover:opacity-100 group-hover:scale-110 transition-transform text-white/80">
+                    {getItemIcon(item)}
+                </span>
+                {/* Quantity Badge */}
+                <span className="absolute bottom-0.5 right-1 text-[9px] font-mono text-white/50 tracking-tighter">x{item.quantity}</span>
+                {/* Quality Indicator (Corner) */}
+                <div className={`absolute top-0 right-0 w-2 h-2 ${getQualityBg(item.quality)}`}></div>
+            </button>
+        ))}
+        {/* Fill empty slots */}
+        {[...Array(Math.max(0, 20 - gameState.inventory.length))].map((_, i) => (
+            <div key={`empty-${i}`} className="aspect-square border border-white/5 bg-black/20 flex items-center justify-center opacity-30">
+                <div className="w-1 h-1 bg-white/10 rounded-full"></div>
+            </div>
+        ))}
+    </div>
+
+    {/* Item Detail Modal */}
+    {selectedItem && (
+        <div className="absolute inset-0 z-20 bg-[#050510]/95 backdrop-blur-md flex flex-col p-6 animate-in fade-in zoom-in duration-200 border border-white/10 m-2 rounded shadow-2xl">
+            <button onClick={() => setSelectedItem(null)} className="absolute top-3 right-3 p-1 text-white/50 hover:text-white bg-white/5 hover:bg-white/10 rounded-full transition-all">
+                <span className="material-symbols-outlined">close</span>
+            </button>
+
+            <div className="flex flex-col items-center mb-6 mt-2">
+                 <div className={`w-16 h-16 flex items-center justify-center rounded-full bg-gradient-to-br from-white/5 to-transparent border border-white/10 mb-3 shadow-[0_0_15px_rgba(0,0,0,0.5)]`}>
+                     <span className={`material-symbols-outlined text-3xl ${getQualityClass(selectedItem.quality)}`}>{getItemIcon(selectedItem)}</span>
+                 </div>
+                 <div className={`text-xl font-bold font-orbitron tracking-wide text-center ${getQualityClass(selectedItem.quality)}`}>{selectedItem.item_name}</div>
+                 <div className="flex gap-2 mt-2">
+                    <span className="px-2 py-0.5 bg-white/10 rounded text-[9px] uppercase tracking-widest text-white/60">{selectedItem.item_type || "Junk"}</span>
+                    <span className={`px-2 py-0.5 bg-white/5 border border-white/10 rounded text-[9px] uppercase tracking-widest ${getQualityClass(selectedItem.quality)}`}>{selectedItem.quality}</span>
+                 </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto custom-scroll">
+                <div className="p-4 border border-white/10 bg-black/40 rounded relative overflow-hidden">
+                    <div className="absolute top-0 left-0 w-1 h-full bg-[#00f2ff]/50"></div>
+                    <p className="text-sm text-white/80 leading-relaxed font-light">{selectedItem.item_effect || "No description..."}</p>
+                </div>
+            </div>
+            
+            <div className="mt-4 pt-4 border-t border-white/10 flex justify-between items-center text-xs font-mono text-white/40">
+                <span>ID: {selectedItem.item_id || "UNK"}</span>
+                <span>QTY: {selectedItem.quantity}</span>
+            </div>
+        </div>
+    )}
+  </div>
+)}
+{overlayTab === 'bio' && (
+<div className="grid grid-cols-1 gap-3">
+{gameState.installed_modifications.map((mod, idx) => (
+<div key={idx} className={`p-4 border ${!mod.is_slot_free ? 'border-[#bc13fe]/50 bg-[#bc13fe]/5' : 'border-white/10 bg-white/5'} flex items-center justify-between`}>
+<div className="flex flex-col gap-1">
+<span className="text-[10px] text-white/40 uppercase tracking-widest flex items-center gap-2">
+<span className={`w-1.5 h-1.5 rounded-full ${!mod.is_slot_free ? 'bg-[#bc13fe]' : 'bg-white/20'}`}></span>
+{mod.body_part}
+</span>
+<span className={`font-bold text-sm ${mod.is_slot_free ? 'text-white/20' : 'text-[#bc13fe]'} font-orbitron tracking-wide`}>{mod.is_slot_free ? 'EMPTY SLOT' : mod.mod_name}</span>
+{!mod.is_slot_free && <span className="text-[10px] text-white/60 max-w-[200px] leading-tight mt-1">{mod.mod_effect}</span>}
+</div>
+<span className="material-symbols-outlined text-white/20 text-3xl">
+{mod.body_part === 'Eyes' ? 'visibility' : mod.body_part === 'Left Arm' || mod.body_part === 'Right Arm' ? 'hardware' : 'accessibility_new'}
+</span>
+</div>
+))}
+</div>
+)}
+{overlayTab === 'npcs' && (
+<div className="grid grid-cols-1 gap-3">
+<div className="text-xs text-gray-500 uppercase tracking-widest mt-2 border-b border-gray-800 pb-1">Story Characters</div>
+{gameState.created_npcs.length > 0 ? (
+gameState.created_npcs.map((npc, idx) => (
+<div key={`created-${idx}`} className="bg-white/5 border-l-2 border-[#00f2ff] p-4 flex flex-col gap-1">
+<div className="flex justify-between"><span className="text-[#00f2ff] font-bold">{npc.npc_name}</span><span className="text-[9px] uppercase border border-white/20 px-1 rounded text-white/50">{npc.npc_role}</span></div>
+<p className="text-xs text-white/60 mt-2 italic">"{npc.relationship_status}"</p>
+</div>
+))
+) : (
+<div className="text-xs text-white/20 italic p-2">No known story contacts...</div>
+)}
+<div className="text-xs text-gray-500 uppercase tracking-widest mt-6 border-b border-gray-800 pb-1">Local NPCs</div>
+{gameState.current_npcs.length > 0 ? (
+gameState.current_npcs.map((npc, idx) => (
+<div key={`current-${idx}`} className="bg-black/40 border border-white/10 p-3 flex flex-col gap-1 opacity-80 hover:opacity-100 transition-opacity">
+<div className="flex justify-between items-center"><span className="text-white font-bold text-sm">{npc.npc_name}</span><span className="text-[9px] uppercase bg-white/10 px-1.5 py-0.5 rounded text-white/70">{npc.npc_role}</span></div>
+<p className="text-xs text-white/50 mt-1">{npc.description}</p>
+</div>
+))
+) : (
+<div className="text-xs text-white/20 italic p-2">No local contacts in this area...</div>
+)}
+</div>
+)}
+</div>
+</div>
+)}
+</div>
+);
+}
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<CyberpunkGame />);
+</script>
+</body>
+</html>
